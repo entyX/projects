@@ -847,7 +847,7 @@ export function serialize() {
   const r2 = x => Math.round(x * 100) / 100, roads = [], bridges = [];
   for (let i = 0; i < G.N * G.N; i++) { if (G.road[i]) roads.push(i * 4 + G.road[i]); if (G.bridge[i]) bridges.push(i); }
   return {
-    v: 2, game: 'isle', savedAt: new Date().toISOString(), seed: G.seed, size: G.N, name: G.name, time: r2(G.time), day: dayNum(),
+    v: 3, game: 'isle', savedAt: new Date().toISOString(), seed: G.seed, size: G.N, name: G.name, time: r2(G.time), day: dayNum(),
     summary: { population: G.villagers.length, mood: Math.round(avgMood()), food: Math.round(foodTotal()), buildings: G.buildings.length, techs: G.techs.size, culture: Math.round(G.cultureTotal), year: year(), season: D.SEASONS[season()].name },
     inv: Object.fromEntries(Object.entries(G.inv).map(([k, v]) => [k, r2(v)])), knowledge: r2(G.knowledge), culture: r2(G.culture), cultureTotal: r2(G.cultureTotal),
     techs: [...G.techs], laws: [...G.laws], gov: G.gov, tax: G.tax, rations: G.rations, hours: G.hours, traditions: G.traditions, pendingTradition: G.pendingTradition,

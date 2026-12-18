@@ -44,48 +44,86 @@ export function generateWorld(seed, N) {
   const H = N / 2, NN = N * N;
   const fbm = (x, z) => nA(x * 0.06, z * 0.06) * 0.5 + nA(x * 0.13 + 50, z * 0.13) * 0.3 + nA(x * 0.29, z * 0.29 + 70) * 0.2;
 
-  // island layout: a home island with others chained off it, separated by narrow straits
-  const isl = [{ x: H + rr(-N * 0.06, N * 0.06), z: H + rr(-N * 0.06, N * 0.06), r: N * 0.15, biome: 'temperate', home: true }];
+  // island layout: a home island with others chained off it. Each island is a cluster of rotated
+  // elliptical lobes (peninsulas, bays, crescents), sampled through a domain-warped field so the
+  // coastline comes out ragged instead of round.
+  const nW = makeNoise(rand), nV = makeNoise(rand), nR = makeNoise(rand), nL = makeNoise(rand);
+  const ridged = (x, z) => 1 - Math.abs(nR(x, z) * 2 - 1);
+  const mkIsland = (x, z, r, biome, extra = {}) => {
+    const n = biome === 'islet' ? 1 + (rand() < 0.6) : biome === 'meadow' ? 2 + ((rand() * 2) | 0) : 3 + ((rand() * 3) | 0);
+    const lobes = [{ x, z, rx: r * rr(0.6, 0.85), rz: r * rr(0.42, 0.72), rot: rr(0, Math.PI) }];
+    for (let k = 1; k < n; k++) {
+      const a = rr(0, Math.PI * 2), d = r * rr(0.35, 0.72), s = rr(0.28, 0.55);
+      lobes.push({ x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, rx: r * s * rr(1, 1.7), rz: r * s * rr(0.45, 0.95), rot: rr(0, Math.PI) });
+    }
+    for (const l of lobes) { l.c = Math.cos(l.rot); l.s = Math.sin(l.rot); }
+    const mt = { temperate: [0.5, 0.25], highland: [0.85, 0.35], tropical: [0.15, 0.8], meadow: [0.08, 0], islet: [0, 0] }[biome];
+    return { x, z, r, biome, lobes, rough: rr(0.7, 1.35), ridge: mt[0] * rr(0.6, 1.3), cone: mt[1] * rr(0.7, 1.2),
+      peak: { x: x + rr(-0.35, 0.35) * r, z: z + rr(-0.35, 0.35) * r }, ...extra };
+  };
+  const home = mkIsland(H + rr(-N * 0.05, N * 0.05), H + rr(-N * 0.05, N * 0.05), N * 0.18, 'temperate', { home: true });
+  const isl = [home];
   const want = Math.round(4 + N / 40);
-  for (let t = 0; t < 800 && isl.length < want; t++) {
-    const p = pick(isl), r = rr(N * 0.06, N * 0.115), a = rr(0, Math.PI * 2), gap = rr(2.5, 5);
-    const d = p.r + r + gap, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
-    if (x - r < 5 || z - r < 5 || x + r > N - 5 || z + r > N - 5) continue;
-    if (isl.some(o => Math.hypot(o.x - x, o.z - z) < o.r + r + 2)) continue;
-    isl.push({ x, z, r, biome: pick(['temperate', 'tropical', 'highland', 'highland', 'meadow']), parent: p });
+  for (let t = 0; t < 900 && isl.length < want; t++) {
+    const p = pick(isl), r = rr(N * 0.07, N * 0.135), a = rr(0, Math.PI * 2), gap = rr(3, 7);
+    const d = (p.r + r) * 1.05 + gap, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+    if (x - r < 8 || z - r < 8 || x + r > N - 8 || z + r > N - 8) continue;
+    if (isl.some(o => Math.hypot(o.x - x, o.z - z) < (o.r + r) * 1.05 + 3)) continue;
+    isl.push(mkIsland(x, z, r, pick(['temperate', 'tropical', 'highland', 'highland', 'meadow']), { parent: p }));
   }
-  for (let t = 0; t < 300 && isl.length < want + 8; t++) {
-    const r = rr(2, 4), x = rr(8, N - 8), z = rr(8, N - 8);
-    if (isl.some(o => Math.hypot(o.x - x, o.z - z) < o.r + r + 3)) continue;
-    isl.push({ x, z, r, biome: 'islet' });
+  for (let t = 0; t < 400 && isl.length < want + 10; t++) {
+    const r = rr(2.5, 5), x = rr(10, N - 10), z = rr(10, N - 10);
+    if (isl.some(o => Math.hypot(o.x - x, o.z - z) < o.r * 1.1 + r + 4)) continue;
+    isl.push(mkIsland(x, z, r, 'islet'));
   }
   G.islands = isl;
 
-  const tile = new Uint8Array(NN), elev = new Float32Array(NN), island = new Int16Array(NN).fill(-1);
+  const lobeField = (o, x, z) => {
+    let best = -9;
+    for (const l of o.lobes) {
+      const dx = x - l.x, dz = z - l.z, u = (dx * l.c + dz * l.s) / l.rx, v = (dz * l.c - dx * l.s) / l.rz;
+      const f = 1 - Math.pow(u * u + v * v, 0.8); if (f > best) best = f;
+    }
+    return best;
+  };
+  const tile = new Uint8Array(NN), elev = new Float32Array(NN), island = new Int16Array(NN).fill(-1), shape = new Float32Array(NN);
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+    const px = x + 0.5, pz = z + 0.5, i = z * N + x;
+    // warp strength fades near the landing site so the home clearing stays solid ground
+    const W = 10 * Math.min(1, Math.max(0.15, (Math.hypot(px - home.x, pz - home.z) - 4) / 9));
+    const wx = px + (nW(px * 0.034, pz * 0.034) - 0.5) * 2 * W + (nV(px * 0.09, pz * 0.09) - 0.5) * 0.7 * W;
+    const wz = pz + (nW(px * 0.034 + 37, pz * 0.034 + 19) - 0.5) * 2 * W + (nV(px * 0.09 + 41, pz * 0.09 + 7) - 0.5) * 0.7 * W;
     let best = -9, bi = -1;
     for (let k = 0; k < isl.length; k++) {
-      const o = isl[k], d = Math.hypot(x + 0.5 - o.x, z + 0.5 - o.z) / o.r; if (d > 1.8) continue;
-      const v = 1 - Math.pow(d, 1.7); if (v > best) { best = v; bi = k; }
+      const o = isl[k], lim = o.r * 1.9 + 6;
+      if (Math.abs(wx - o.x) > lim || Math.abs(wz - o.z) > lim) continue;
+      const v = lobeField(o, wx, wz) + ((fbm(x, z) - 0.5) * 0.45 + (nV(px * 0.21, pz * 0.21) - 0.5) * 0.2 + (nC(px * 0.43, pz * 0.43) - 0.5) * 0.1) * o.rough;
+      if (v > best) { best = v; bi = k; }
     }
-    const i = z * N + x, e = best + (fbm(x, z) - 0.5) * 0.6;
-    elev[i] = e;
-    if (e > 0) { island[i] = bi; tile[i] = T.GRASS; } else tile[i] = T.DEEP;
+    const edge = Math.min(x, z, N - 1 - x, N - 1 - z);
+    const e = best - Math.max(0, (9 - edge) / 9) * 1.5;
+    shape[i] = e;
+    if (e <= 0) { tile[i] = T.DEEP; elev[i] = e; continue; }
+    const o = isl[bi], inland = Math.min(1, e / 0.5);
+    const roll = (nA(x * 0.05 + 9, z * 0.05) - 0.5) * 0.3;
+    const rid = Math.pow(ridged(px * 0.05, pz * 0.05), 3) * 0.75 + Math.pow(ridged(px * 0.12 + 7, pz * 0.12), 3) * 0.3;
+    const pk = Math.max(0, 1 - Math.hypot(px - o.peak.x, pz - o.peak.z) / (o.r * 0.38));
+    elev[i] = 0.15 + Math.min(1, e) * 0.42 + roll + inland * (rid * o.ridge + pk * pk * o.cone);
+    island[i] = bi; tile[i] = T.GRASS;
   }
   // flat clearing at the start
-  const home = isl[0];
   for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
     const d = Math.hypot(x + 0.5 - home.x, z + 0.5 - home.z);
-    if (d < 6) { const i = z * N + x; tile[i] = T.GRASS; island[i] = 0; elev[i] = Math.max(elev[i], 0.35); }
+    if (d < 6.5) { const i = z * N + x; tile[i] = T.GRASS; island[i] = 0; elev[i] = Math.min(0.55, Math.max(elev[i], 0.35)); shape[i] = Math.max(shape[i], 0.4); }
   }
-  // hills and mountains
+  // hills, mountains and the odd inland lake
   for (let i = 0; i < NN; i++) {
     if (!tile[i]) continue;
-    const o = isl[island[i]], hi = o.biome === 'highland' ? 0.6 : o.biome === 'islet' || o.biome === 'meadow' ? 9 : 0.86;
-    const x = i % N, z = (i / N) | 0, nearHome = Math.hypot(x + 0.5 - home.x, z + 0.5 - home.z) < 9;
-    const e = elev[i] + (nC(x * 0.2, z * 0.2) - 0.5) * 0.25;
-    if (!nearHome && e > hi) tile[i] = T.MOUNT;
-    else if (!nearHome && e > hi - 0.2) tile[i] = T.HILL;
+    const x = i % N, z = (i / N) | 0, hd = Math.hypot(x + 0.5 - home.x, z + 0.5 - home.z), o = isl[island[i]];
+    if (hd < 9) { elev[i] = Math.min(elev[i], 0.6); continue; }
+    if (o.biome !== 'islet' && shape[i] > 0.28 && hd > 15 && elev[i] < 0.75 && nL(x * 0.075, z * 0.075) > 0.82) { tile[i] = T.DEEP; island[i] = -1; continue; }
+    if (elev[i] > 0.92) tile[i] = T.MOUNT;
+    else if (elev[i] > 0.7) tile[i] = T.HILL;
   }
   // beaches
   const beach = new Uint8Array(NN);
@@ -120,15 +158,29 @@ export function generateWorld(seed, N) {
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = x + dx, b = z + dz; if (a < 0 || b < 0 || a >= N || b >= N) continue;
         const j = b * N + a; if (!s[j] && tile[j] !== T.DEEP && tile[j] !== T.MOUNT) { s[j] = 1; st.push(j); } } }
     return s; };
-  for (let k = 1; k < isl.length; k++) {
-    const o = isl[k]; if (o.biome === 'islet') continue;
-    let s = reach(); const ci = Math.floor(o.z) * N + Math.floor(o.x);
-    if (s[ci] || !isLand(tile[ci])) continue;
-    const tgt = o.parent || home;
-    const steps = Math.ceil(Math.hypot(tgt.x - o.x, tgt.z - o.z) * 2);
+  // islands sorted nearest-first; each unreachable one gets a reef from its closest tile to the
+  // closest tile we can already reach
+  const reps = isl.map((o, k) => {
+    let bx = -1, bd = 1e9;
+    for (let i = 0; i < NN; i++) if (island[i] === k && isLand(tile[i]) && tile[i] !== T.MOUNT) {
+      const d = Math.hypot(i % N + 0.5 - o.x, ((i / N) | 0) + 0.5 - o.z); if (d < bd) { bd = d; bx = i; }
+    }
+    return bx;
+  });
+  const order = isl.map((o, k) => k).filter(k => k > 0 && isl[k].biome !== 'islet' && reps[k] >= 0)
+    .sort((a, b) => Math.hypot(isl[a].x - home.x, isl[a].z - home.z) - Math.hypot(isl[b].x - home.x, isl[b].z - home.z));
+  for (const k of order) {
+    const s = reach(); if (s[reps[k]]) continue;
+    let a = -1, ad = 1e9; const rx = reps[k] % N, rz = (reps[k] / N) | 0;
+    let b = -1, bd = 1e9;
+    for (let i = 0; i < NN; i++) if (s[i] && isLand(tile[i])) { const d = Math.hypot(i % N - rx, ((i / N) | 0) - rz); if (d < bd) { bd = d; b = i; } }
+    if (b < 0) continue;
+    const bx = b % N, bz = (b / N) | 0;
+    for (let i = 0; i < NN; i++) if (island[i] === k && isLand(tile[i]) && tile[i] !== T.MOUNT) { const d = Math.hypot(i % N - bx, ((i / N) | 0) - bz); if (d < ad) { ad = d; a = i; } }
+    const ax = a % N, az = (a / N) | 0, steps = Math.ceil(Math.hypot(bx - ax, bz - az) * 2);
     for (let t = 0; t <= steps; t++) {
-      const x = Math.floor(o.x + (tgt.x - o.x) * t / steps), z = Math.floor(o.z + (tgt.z - o.z) * t / steps);
-      for (const [dx, dz] of [[0, 0], [1, 0], [0, 1]]) { const j = (z + dz) * N + x + dx; if (tile[j] === T.DEEP) tile[j] = T.SHALLOW; }
+      const x = Math.floor(ax + 0.5 + (bx - ax) * t / steps), z = Math.floor(az + 0.5 + (bz - az) * t / steps);
+      for (const [dx, dz] of [[0, 0], [1, 0], [0, 1]]) { const xx = x + dx, zz = z + dz; if (xx >= N || zz >= N) continue; const j = zz * N + xx; if (tile[j] === T.DEEP) tile[j] = T.SHALLOW; }
     }
   }
   // distance again for shading, but keep the reef shallows we carved
@@ -142,7 +194,7 @@ export function generateWorld(seed, N) {
     if (t === T.SAND) return 0.12;
     if (t === T.GRASS) return 0.2 + Math.min(0.45, Math.max(0, elev[i] - 0.1) * 0.55);
     if (t === T.HILL) return 0.62 + Math.max(0, elev[i] - 0.5) * 0.8 + nB(x * 0.3, z * 0.3) * 0.15;
-    return 1.2 + Math.max(0, elev[i] - 0.6) * 5 + nC(x * 0.35, z * 0.35) * 0.9;
+    return 1.2 + Math.min(4.2, Math.max(0, elev[i] - 0.6) * 4.5) + nC(x * 0.35, z * 0.35) * 0.9;
   };
   const th = new Float32Array(NN); for (let i = 0; i < NN; i++) th[i] = tH(i);
   const corner = new Float32Array((N + 1) * (N + 1));

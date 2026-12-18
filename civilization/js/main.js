@@ -8,9 +8,9 @@ import * as UI from './ui.js';
 import { tw, wt, inB, idx, fogDirty } from './world.js';
 
 const $ = s => document.querySelector(s);
-const SAVE_KEY = 'isle-save-v2';
+const SAVE_KEY = 'isle-save-v3';
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del(k) { try { localStorage.removeItem(k); } catch { } } };
-const validSave = s => s && s.v === 2 && s.game === 'isle' && Number.isFinite(s.seed) && [112, 144, 176].includes(s.size) && Array.isArray(s.nodes) && Array.isArray(s.buildings) && Array.isArray(s.villagers) && typeof s.explored === 'string';
+const validSave = s => s && s.v === 3 && s.game === 'isle' && Number.isFinite(s.seed) && [112, 144, 176].includes(s.size) && Array.isArray(s.nodes) && Array.isArray(s.buildings) && Array.isArray(s.villagers) && typeof s.explored === 'string';
 
 // ───────────── modes & speed (used by ui.js)
 let mode = null, rot = 0, ghostAt = null;

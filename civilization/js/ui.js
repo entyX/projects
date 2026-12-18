@@ -195,7 +195,7 @@ const DRAW = {
         return `<tr><td>${dot(d.color)}${d.name}</td><td>${fmt(G.inv[k] || 0)}</td><td>${S.price(k, false)}</td><td><button data-trade="${k}" data-q="${q}" data-buy="">Sell ${q}</button></td><td>${S.price(k, true)}</td><td><button data-trade="${k}" data-q="${q}" data-buy="1">Buy ${q}</button></td></tr>`; }).join('')}</table>`;
   },
   menu() {
-    let save = null; try { save = JSON.parse(localStorage.getItem('isle-save-v2')); } catch { }
+    let save = null; try { save = JSON.parse(localStorage.getItem('isle-save-v3')); } catch { }
     return `<div class="dh"><h2>${esc(G.name)}</h2><span class="sub">${save ? `Last save: Day ${save.day}, ${new Date(save.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Not saved yet'}</span></div>
       <div class="menu">
         <button class="btn" data-act="save">Save</button><button class="btn" data-act="load">Load last save</button>
